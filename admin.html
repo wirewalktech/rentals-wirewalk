@@ -78,7 +78,7 @@ td .k{display:inline-block;font-size:12px;padding:2px 8px;border-radius:20px;bor
 td .k.confirmed{background:#E8F0EA;border-color:#B4D0BC}
 td .k.blocked{background:var(--sky)}
 td .k.held{background:#FDF3E5;border-color:#E8D5A8}
-td .k.cancelled{color:var(--ink-2);text-decoration:line-through}
+td .k.canceled{color:var(--ink-2);text-decoration:line-through}
 button.x{background:none;border:0;color:var(--ember);cursor:pointer;font-size:13.5px;text-decoration:underline}
 </style>
 
@@ -86,18 +86,21 @@ button.x{background:none;border:0;color:var(--ember);cursor:pointer;font-size:13
 const API = "https://wirewalk-orders.wirewalk-upload.workers.dev";
 const $ = s => document.querySelector(s);
 const money = c => "$" + (c/100).toLocaleString("en-US",{minimumFractionDigits:2});
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const KEY = "ww_admin_key";
 let key = sessionStorage.getItem(KEY) || "";
 
-const KIND = { guest:"Guest", friends:"Friends &amp; family", owner:"Owner",
+const KIND = { guest:"Guest", friends:"Friends & family", owner:"Owner",
                maintenance:"Maintenance", hold:"Hold" };
 
 async function api(path, opts = {}) {
   const r = await fetch(API + path, { ...opts,
     headers: { ...(opts.headers||{}), "X-Admin-Key": key,
                ...(opts.body ? {"content-type":"application/json"} : {}) } });
-  if (r.status === 403) throw new Error("not authorised");
-  return r.json();
+  if (r.status === 403) throw new Error("not authorized");
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || "Request failed");
+  return d;
 }
 
 async function open_() {
@@ -107,23 +110,23 @@ async function open_() {
     sessionStorage.setItem(KEY, key);
     $("#gate").hidden = true; $("#app").hidden = false;
     draw(d.bookings || []);
-  } catch (e) { $("#gm").textContent = e.message === "not authorised"
+  } catch (e) { $("#gm").textContent = e.message === "not authorized"
       ? "That key was not accepted." : "Could not reach the booking system."; }
 }
 
 function draw(rows) {
-  const live = rows.filter(r => r.status !== "cancelled");
+  const live = rows.filter(r => ["confirmed", "blocked", "held"].includes(r.status));
   $("#count").textContent = rows.length + " booking" + (rows.length===1?"":"s") +
     " · " + live.length + " live";
   $("#tbl").querySelector("tbody").innerHTML = rows.length ? rows.map(r => {
     const who = r.kind === "guest" ? (r.name || r.email || "—") : (r.name || KIND[r.kind] || r.kind);
-    return "<tr><td class='season'>" + r.checkin + " → " + r.checkout + "</td>" +
-      "<td class='n'>" + r.nights + "</td><td class='when'>" + who + "</td>" +
-      "<td class='when'>" + (KIND[r.kind] || r.kind) + "</td>" +
-      "<td><span class='k " + r.status + "'>" + r.status + "</span></td>" +
-      "<td class='n'>" + (r.total_minor ? money(r.total_minor) : "—") + "</td>" +
-      "<td>" + (r.status === "cancelled" ? "" :
-        "<button class='x' data-cancel='" + r.id + "'>cancel</button>") + "</td></tr>";
+    return "<tr><td class='season'>" + esc(r.checkin) + " → " + esc(r.checkout) + "</td>" +
+      "<td class='n'>" + esc(r.nights) + "</td><td class='when'>" + esc(who) + "</td>" +
+      "<td class='when'>" + esc((KIND[r.kind] || r.kind)) + "</td>" +
+      "<td><span class='k " + esc(r.status) + "'>" + esc(r.status) + "</span></td>" +
+      "<td class='n'>" + (r.total_minor ? money(r.total_minor) + (r.security_deposit_minor ? "<br><small>Includes " + money(r.security_deposit_minor) + " refundable deposit</small>" : "") : "—") + "</td>" +
+      "<td>" + (r.status === "canceled" ? "" :
+        "<button class='x' data-cancel='" + esc(r.id) + "'>cancel</button>") + "</td></tr>";
   }).join("") : "<tr><td colspan='7' class='small'>Nothing booked yet.</td></tr>";
 }
 
@@ -135,9 +138,12 @@ $("#tab-add").addEventListener("click", () => { $("#list").hidden=true; $("#add"
 
 $("#tbl").addEventListener("click", async e => {
   const b = e.target.closest("button[data-cancel]"); if (!b) return;
-  if (!confirm("Cancel this booking? The dates go back on sale immediately.")) return;
+  if (!confirm("Cancel this booking and release the dates? This does not refund payments or deposits. Issue any refund separately in Stripe.")) return;
+  b.disabled = true;
+  try {
   await api("/rental/admin/cancel", { method:"POST", body: JSON.stringify({ id: b.dataset.cancel }) });
   const d = await api("/rental/admin/bookings"); draw(d.bookings || []);
+  } catch (err) { alert(err.message); b.disabled = false; }
 });
 
 $("#a-go").addEventListener("click", async () => {

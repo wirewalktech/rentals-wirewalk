@@ -40,7 +40,7 @@ permalink: /book/
       <div id="ts" style="margin:12px 0"></div>
       <button id="go" class="btn book-btn" disabled>Continue to payment</button>
       <p class="small" style="margin-top:10px">Payment is handled by Stripe. Card details never
-      touch this site. Your dates are held for 20 minutes while you pay.</p>
+      touch this site. Checkout expires after about 30 minutes. Dates are released after unpaid checkout expires.</p>
     </div>
   </div>
 
@@ -48,11 +48,9 @@ permalink: /book/
     <div class="card">
       <h3 style="margin-top:0">Booking direct</h3>
       <p class="small">No platform service fee. You are booking with the owner, and the email
-      goes to a person rather than a queue.</p>
-      <p class="small">A <b>$500 security deposit</b> is authorised against your card and released
-      after checkout. It is held, not charged, and ordinary wear is not deducted from it.</p>
-      <p class="small">Summer weeks run Saturday to Saturday and ski weeks Friday to Friday.
-      Minimums vary by season &mdash; if your dates do not work the box above will say so and why.</p>
+      reaches the owner directly.</p>
+      <p class="small">A <b>refundable $500 security deposit</b> is included in the amount charged at booking. The owner refunds it after your stay following inspection, less any documented damage beyond normal wear.</p>
+      <p class="small">Saturday arrivals are preferred in summer and Friday arrivals during ski season. Seasonal minimum stays apply. For 30 nights or longer, email us for a quote.</p>
     </div>
     <div class="card">
       <h3 style="margin-top:0">Rather just ask?</h3>
@@ -84,89 +82,78 @@ button.btn{border:0;cursor:pointer;font-size:16px;padding:13px 22px}
 button.btn:disabled{opacity:.5;cursor:default}
 </style>
 
-<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
 <script>
 const API = "https://wirewalk-orders.wirewalk-upload.workers.dev";
 const SITE_KEY = "0x4AAAAAAEuBwz8OpbI3bmtE";
 const $ = s => document.querySelector(s);
-const money = c => "$" + (c / 100).toLocaleString("en-US", { minimumFractionDigits: 2 });
-let quote = null, widgetId = null, tsToken = null;
-
-const today = new Date().toISOString().slice(0, 10);
+const money = c => "$" + (c / 100).toLocaleString("en-US", {minimumFractionDigits:2,maximumFractionDigits:2});
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let quote = null, widgetId = null, tsToken = null, version = 0, busy = false;
+const today = new Intl.DateTimeFormat("en-CA", {timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 $("#ci").min = today; $("#co").min = today;
-
 function say(t, cls) { const m = $("#msg"); m.hidden = !t; m.className = "msg " + (cls || ""); m.textContent = t || ""; }
-
-/* THE ONE RULE: the browser sends dates, never a price. Everything below is
-   display of what the server said. The server prices it again at checkout. */
+function ready() { $("#go").disabled = busy || !quote || !tsToken || quote.paymentMode !== "live"; }
+function resetVerification() { tsToken = null; if (widgetId !== null && window.turnstile) turnstile.reset(widgetId); ready(); }
 async function price() {
+  if (busy) return;
+  const requestVersion = ++version;
   const ci = $("#ci").value, co = $("#co").value;
-  $("#sum").hidden = true; $("#guest").hidden = true; quote = null;
+  $("#sum").hidden = true; $("#guest").hidden = true; quote = null; ready();
   if (!ci || !co) return say("");
   say("Checking those dates…", "wait");
-  let d;
   try {
-    const r = await fetch(API + "/rental/quote", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ property: "antler-lake", checkin: ci, checkout: co,
-                             guests: Number($("#g").value), pets: !!$("#p").value }),
+    const response = await fetch(API + "/rental/quote", {
+      method:"POST", headers:{"content-type":"application/json"},
+      body:JSON.stringify({property:"antler-lake",checkin:ci,checkout:co,guests:Number($("#g").value),pets:!!$("#p").value})
     });
-    d = await r.json();
-  } catch { return say("Could not reach the booking system. Try again, or email rentals@wirewalk.com.", "bad"); }
-
-  if (d.error) return say(d.error, "bad");
-  if (!d.available) return say("Those dates are already taken. Try different ones — or email me, because a short move either way often works.", "bad");
-
-  quote = d; say("");
-  $("#sum").hidden = false;
-  $("#sum").innerHTML =
-    "<h3 style='margin:18px 0 4px'>" + d.nights + " night" + (d.nights > 1 ? "s" : "") + "</h3>" +
-    "<table class='q'>" +
-    d.lines.map(l => "<tr class='" + (l.amount < 0 ? "d" : "") + "'><td>" + l.label +
-      "</td><td class='n'>" + money(l.amount) + "</td></tr>").join("") +
-    "<tr class='t'><td>Total</td><td class='n'>" + money(d.total) + "</td></tr></table>" +
-    "<p class='small' style='margin-top:10px'>Plus a " + money(d.securityDeposit) +
-    " deposit held against the card and released after checkout — not charged.</p>";
-  $("#guest").hidden = false;
-  mountTurnstile();
+    const d = await response.json();
+    if (requestVersion !== version) return;
+    if (!response.ok || d.error) throw new Error(d.error || "Could not check those dates.");
+    if (!d.available) return say("Those dates are unavailable. Try different dates or email rentals@wirewalk.com.", "bad");
+    quote = d; say("");
+    $("#sum").hidden = false;
+    $("#sum").innerHTML = "<h3>" + d.nights + " nights</h3><table class='q'>" +
+      d.lines.map(l => "<tr><td>" + esc(l.label) + "</td><td class='n'>" + money(l.amount) + "</td></tr>").join("") +
+      "<tr class='t'><td>Total due at booking</td><td class='n'>" + money(d.total) + "</td></tr></table>" +
+      "<p class='small'>Includes the refundable " + money(d.securityDeposit) + " security deposit. " + esc(d.securityDepositNote) + "</p>";
+    if (d.paymentMode !== "live") return say("Online payments are unavailable. Email rentals@wirewalk.com to book.", "bad");
+    $("#guest").hidden = false;
+    mountTurnstile(); ready();
+  } catch (e) {
+    if (requestVersion === version) say(e.message || "Could not reach the booking system. Please email rentals@wirewalk.com.", "bad");
+  }
 }
-
 function mountTurnstile() {
-  if (!window.turnstile || widgetId !== null) return;
-  widgetId = turnstile.render("#ts", {
-    sitekey: SITE_KEY,
-    callback: t => { tsToken = t; $("#go").disabled = false; },
-    "expired-callback": () => { tsToken = null; $("#go").disabled = true; },
+  if (!window.turnstile || widgetId !== null || !quote) return;
+  widgetId = turnstile.render("#ts", { sitekey:SITE_KEY,
+    callback:t => { tsToken=t; ready(); },
+    "expired-callback":() => { tsToken=null; ready(); },
+    "error-callback":() => { tsToken=null; ready(); say("Verification could not load. Refresh this page or contact us for help.","bad"); }
   });
 }
-
-["#ci", "#co", "#g", "#p"].forEach(s => $(s).addEventListener("change", price));
-
+["#ci","#co","#g","#p"].forEach(s => $(s).addEventListener("change", price));
 $("#go").addEventListener("click", async () => {
-  if (!quote) return;
+  if (busy || !quote || !tsToken || quote.paymentMode !== "live") return;
   const name = $("#nm").value.trim(), email = $("#em").value.trim();
-  if (name.length < 2) return say("A name, please.", "bad");
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return say("That email does not look right.", "bad");
-  if (!tsToken) return say("Just finishing the verification — one moment.", "wait");
-
-  $("#go").disabled = true; say("Holding your dates…", "wait");
-  let d;
+  if (name.length < 2) return say("Please enter your name.", "bad");
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return say("Please enter a valid email address.", "bad");
+  const body = {property:"antler-lake",checkin:quote.checkin,checkout:quote.checkout,guests:quote.guests,pets:quote.pets,name,email,
+    phone:$("#ph").value.trim(),note:$("#nt").value.trim(),token:tsToken};
+  busy = true; ready();
+  document.querySelectorAll("input,select").forEach(el => el.disabled=true);
+  say("Holding your dates and opening secure checkout…", "wait");
   try {
-    const r = await fetch(API + "/rental/book", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ property: "antler-lake", checkin: quote.checkin, checkout: quote.checkout,
-        guests: quote.guests, pets: quote.pets, name, email,
-        phone: $("#ph").value.trim(), note: $("#nt").value.trim(), token: tsToken }),
-    });
-    d = await r.json();
-  } catch { $("#go").disabled = false; return say("Could not reach the booking system.", "bad"); }
-
-  if (d.code === "dates_gone") { $("#go").disabled = false; return say(
-    "Somebody booked those dates while you were filling this in. Genuinely sorry — pick different dates and the price will update.", "bad"); }
-  if (d.error || !d.url) { $("#go").disabled = false;
-    /* the token is single-use: a retry needs a fresh one */
-    if (widgetId !== null) { turnstile.reset(widgetId); tsToken = null; }
-    return say(d.error || "Could not start checkout.", "bad"); }
-  window.location = d.url;
+    const response = await fetch(API + "/rental/book", {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
+    const d = await response.json();
+    if (!response.ok || d.error || !d.url) throw new Error(d.code === "dates_gone" ? "Those dates were just reserved. Please choose other dates." : d.error || "Could not start checkout.");
+    location.assign(d.url);
+  } catch(e) {
+    busy=false;
+    document.querySelectorAll("input,select").forEach(el => el.disabled=false);
+    resetVerification();
+    say((e.message || "Could not reach the booking system.") + " If your dates remain held, contact rentals@wirewalk.com for help.","bad");
+  }
 });
+if (new URLSearchParams(location.search).has("canceled")) say("You returned from checkout. Unpaid dates are released after checkout expires. If you submitted payment, contact us to check its status before paying again.","wait");
 </script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=mountTurnstile" async defer></script>

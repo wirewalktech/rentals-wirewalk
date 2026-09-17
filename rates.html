@@ -32,7 +32,7 @@ permalink: /rates/
     <tr><td class="season">Pets</td><td class="when">Once per stay, tell me in advance</td><td class="n price">$85</td></tr>
     <tr><td class="season">NY State and Warren County sales tax</td><td class="when">On the rent and the fees</td><td class="n">7.00%</td></tr>
     <tr><td class="season">Warren County occupancy tax</td><td class="when">On the rent and the fees</td><td class="n">4.00%</td></tr>
-    <tr><td class="season">Security deposit</td><td class="when">Held against the card, released after checkout</td><td class="n price">$500</td></tr>
+    <tr><td class="season">Security deposit</td><td class="when">Charged at booking; refundable after the stay</td><td class="n price">$500</td></tr>
   </table></div>
 
   <p class="small">The two taxes are collected on behalf of New York State and Warren County and
@@ -41,16 +41,12 @@ permalink: /rates/
   else, check whether their figure includes it.</p>
 
   <div class="note warm">
-    <p style="margin:0"><b>The deposit is held, not charged.</b> It is authorised against your
-    card and released after checkout. It is not taken as payment, it is never netted against the
-    balance, and ordinary wear is not deducted from it. It exists for real damage and for the
-    septic system.</p>
+    <p style="margin:0"><b>The $500 deposit is charged at booking.</b> It appears separately from rent, fees, and taxes. After your stay, the owner issues a refund to the original payment method following inspection, less any documented damage beyond normal wear. It is not an authorization hold.</p>
   </div>
 
   <h2>Changeover days</h2>
-  <p>Summer weeks run Saturday to Saturday. Ski weeks run Friday to Friday, which is the local
-  convention and lets you get a full day on the mountain on the Saturday. Outside those seasons
-  any day works.</p>
+  <p>Saturday arrivals are preferred in summer, and Friday arrivals during ski season. The booking form shows which dates are available and enforces seasonal minimum stays.</p>
+  <p>Online bookings are limited to 29 nights. For stays of 30 nights or longer, contact us for a quote and the applicable tax treatment.</p>
 
   <h2>Minimum stays</h2>
   <p>Two nights most of the year. Three at MLK weekend, four at Presidents week, five over
@@ -65,7 +61,7 @@ permalink: /rates/
    the booking system charges cannot drift apart. That divergence is the usual
    reason a guest arrives at checkout convinced they have been overcharged. */
 const API = "https://wirewalk-orders.wirewalk-upload.workers.dev";
-const money = c => "$" + Math.round(c / 100).toLocaleString();
+const money = c => "$" + (c / 100).toLocaleString("en-US", {maximumFractionDigits:2});
 fetch(API + "/rental/property?slug=antler-lake")
   .then(r => r.ok ? r.json() : Promise.reject(r.status))
   .then(d => {

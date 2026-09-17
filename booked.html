@@ -1,12 +1,13 @@
 ---
 layout: default
-title: You're booked
+title: Booking status
+noindex: true
 description: Booking confirmation for 160 Antler Lake.
 permalink: /booked/
 ---
 <div class="wrap"><div class="prose">
   <div id="state"><h1>Just confirming with the bank&hellip;</h1>
-  <p class="lede">One moment. Do not refresh.</p></div>
+  <p class="lede">Please wait while we check the booking status.</p></div>
 
   <div id="ok" hidden>
     <h1>That's yours</h1>
@@ -16,16 +17,17 @@ permalink: /booked/
 
     <div class="card" id="detail"></div>
 
+    <p>The refundable $500 security deposit is included in your payment. The owner issues the refund after your stay following inspection, less any documented damage beyond normal wear.</p>
     <h2>Before you come</h2>
     <p><b>Tell me roughly when you expect to arrive.</b> Not to the minute &mdash; just morning,
-    afternoon or late, so the heat is on and the drive is clear if it has snowed.</p>
-    <p><b>Do the big shop on the way in.</b> The nearest proper supermarket is about ten minutes
+    afternoon or late, so the heat is on and the driveway is clear if it has snowed.</p>
+    <p><b>Pick up groceries on the way.</b> The nearest supermarket is about ten minutes
     away in North Creek and it closes earlier than you would expect. There is no shop closer.</p>
     <p><b>If you are coming in winter</b>, message me the day before and I will tell you what the
     road is actually doing rather than what the forecast says.</p>
 
     <p>Anything at all: <a href="mailto:rentals@wirewalk.com">rentals@wirewalk.com</a>. It comes
-    to me, not to a queue.</p>
+    directly to the owner.</p>
 
     <div class="acts">
       <a class="btn book-btn" href="{{ '/area/' | relative_url }}">Start planning what to do</a>
@@ -34,22 +36,18 @@ permalink: /booked/
   </div>
 
   <div id="pending" hidden>
-    <h1>Payment is still clearing</h1>
-    <p class="lede">Your dates are held. Some payment types take a little while to settle, and
-    the booking confirms itself the moment it does.</p>
+    <h1>Payment is not confirmed yet</h1>
+    <p class="lede">We are still waiting for payment confirmation. Please do not pay again while we check. A temporary checkout hold does not confirm your reservation.</p>
     <p>If you do not hear from me within a few hours, email
     <a href="mailto:rentals@wirewalk.com">rentals@wirewalk.com</a> with the reference below and
-    I will chase it.</p>
+    I will check its status.</p>
     <div class="card" id="detail2"></div>
   </div>
 
   <div id="unknown" hidden>
     <h1>I cannot find that booking</h1>
-    <p class="lede">Which usually means the link has been opened twice, or the payment did not
-    complete.</p>
-    <p>Nothing has been charged twice &mdash; the system will not allow it. Email
-    <a href="mailto:rentals@wirewalk.com">rentals@wirewalk.com</a> and I will tell you exactly
-    where it stands, or just <a href="{{ '/book/' | relative_url }}">try the dates again</a>.</p>
+    <p class="lede">This reference cannot confirm an active reservation. The checkout may have expired, or the booking may have been canceled.</p>
+    <p>If you submitted a payment, please do not pay again. Email <a href="mailto:rentals@wirewalk.com">rentals@wirewalk.com</a> with your reference so we can check its status.</p>
   </div>
 </div></div>
 
@@ -59,7 +57,7 @@ const id = new URLSearchParams(location.search).get("id");
 const $ = s => document.querySelector(s);
 const money = c => "$" + (c/100).toLocaleString("en-US",{minimumFractionDigits:2});
 const pretty = d => { const x = new Date(d + "T12:00:00Z");
-  return x.toLocaleDateString("en-GB", {weekday:"short", day:"numeric", month:"long", year:"numeric", timeZone:"UTC"}); };
+  return x.toLocaleDateString("en-US", {weekday:"short", day:"numeric", month:"long", year:"numeric", timeZone:"UTC"}); };
 
 function show(which, b) {
   $("#state").hidden = true;
@@ -88,7 +86,7 @@ if (!id) { show("unknown"); } else {
         const s = d.booking.status;
         if (s === "confirmed") return show("ok", d.booking);
         if (s === "held" && tries < 6) { tries++; return setTimeout(check, 2000); }
-        if (s === "held") return show("pending", d.booking);
+        if (s === "held" || s === "unconfirmed") return show("pending", d.booking);
         return show("unknown");
       })
       .catch(() => { if (tries < 4) { tries++; setTimeout(check, 2000); } else show("unknown"); });
